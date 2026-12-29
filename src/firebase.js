@@ -5,7 +5,7 @@ import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 
 // Your web app's Firebase configuration
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyC1J2eSVsgkvhYvVb6i8PMt_qjMF10lDLo",
   authDomain: "expense-tracker-e4f19.firebaseapp.com",
   projectId: "expense-tracker-e4f19",
