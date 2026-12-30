@@ -5,6 +5,7 @@ import {
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   onAuthStateChanged,
+  signOut,
 } from "firebase/auth";
 
 import { auth, firebaseConfig } from "./firebase";
@@ -251,6 +252,16 @@ function App() {
     }
   };
 
+  const handleLogout = async () => {
+  try {
+    await signOut(auth);
+    localStorage.removeItem("token");
+    setPage("login");
+  } catch (error) {
+    alert(error.message);
+  }
+};
+
   // Profile Page
   if (page === "profile") {
     return (
@@ -305,51 +316,55 @@ function App() {
 
   // Welcome Page
   if (page === "welcome") {
-    return (
-      <div className="welcome-page">
-        <h2>Welcome to Expense Tracker!!!</h2>
+  return (
+    <div className="welcome-page">
 
-        <div className="profile-status">
-          <div className="verify-email">
-            <button onClick={handleVerifyEmail}>
-              Verify Email
-            </button>
-          </div>
+      <button onClick={handleLogout}>
+        Logout
+      </button>
 
-          {profileComplete ? (
-            <>
-              <p>Your profile is complete!</p>
+      <h2>Welcome to Expense Tracker!!!</h2>
 
-              <a
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setPage("profile");
-                }}
-              >
-                Edit Profile
-              </a>
-            </>
-          ) : (
-            <>
-              <p>Your profile is incomplete.</p>
-
-              <a
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setPage("profile");
-                }}
-              >
-                Complete Now
-              </a>
-            </>
-          )}
+      <div className="profile-status">
+        <div className="verify-email">
+          <button onClick={handleVerifyEmail}>
+            Verify Email
+          </button>
         </div>
-      </div>
-    );
-  }
 
+        {profileComplete ? (
+          <>
+            <p>Your profile is complete!</p>
+
+            <a
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                setPage("profile");
+              }}
+            >
+              Edit Profile
+            </a>
+          </>
+        ) : (
+          <>
+            <p>Your profile is incomplete.</p>
+
+            <a
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                setPage("profile");
+              }}
+            >
+              Complete Now
+            </a>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
   // Login and Signup Page
   return (
     <div className="container">
