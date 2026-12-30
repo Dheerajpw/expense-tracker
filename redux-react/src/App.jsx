@@ -5,6 +5,8 @@ import {
   decrement,
   incrementBy2,
   decrementBy2,
+  incrementBy5,
+  decrementBy5,
 } from "./redux/actions";
 
 function App() {
@@ -31,6 +33,14 @@ function App() {
 
       <button onClick={() => dispatch(decrementBy2())}>
         Decrement By 2
+      </button>
+
+      <button onClick={() => dispatch(incrementBy5())}>
+        IncrementBy5
+      </button>
+
+      <button onClick={() => dispatch(decrementBy5())}>
+        DecrementBy5
       </button>
     </div>
   );
