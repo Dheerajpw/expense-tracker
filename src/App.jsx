@@ -25,12 +25,42 @@ const [photoURL, setPhotoURL] = useState("");
 const [profileComplete, setProfileComplete] = useState(false);
 
 useEffect(() => {
-  const unsubscribe = onAuthStateChanged(auth, (user) => {
+  const unsubscribe = onAuthStateChanged(auth, async (user) => {
     if (user) {
-      setFullName(user.displayName || "");
-      setPhotoURL(user.photoURL || "");
-      setProfileComplete(Boolean(user.displayName));
-      setPage("welcome");
+      try {
+        const token = await user.getIdToken();
+
+        localStorage.setItem("token", token);
+
+        const response = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              idToken: token,
+            }),
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error.message);
+        }
+
+        const userData = data.users[0];
+
+        setFullName(userData.displayName || "");
+        setPhotoURL(userData.photoUrl || "");
+        setProfileComplete(Boolean(userData.displayName));
+        setPage("welcome");
+
+      } catch (error) {
+        console.error("Profile fetch error:", error);
+      }
     } else {
       setPage("login");
     }
@@ -214,9 +244,17 @@ setPage("welcome");
     <div className="welcome-page">
       <h2>Welcome to Expense Tracker!!!</h2>
 
-     <div className="profile-status">
+    <div className="profile-status">
   {profileComplete ? (
-    <p>Your profile is complete!</p>
+    <>
+      <p>Your profile is complete!</p>
+      <a href="#" onClick={(e) => {
+        e.preventDefault();
+        setPage("profile");
+      }}>
+        Edit Profile
+      </a>
+    </>
   ) : (
     <>
       <p>Your profile is incomplete.</p>
