@@ -1,9 +1,9 @@
 
 import { useState, useEffect } from "react";
+
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  sendPasswordResetEmail,
   onAuthStateChanged,
   signOut,
 } from "firebase/auth";
@@ -15,6 +15,8 @@ function App() {
   const [page, setPage] = useState("login");
 
   const [email, setEmail] = useState("");
+  const [resetEmail, setResetEmail] = useState("");
+
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -139,17 +141,61 @@ function App() {
   };
 
   // Forgot Password
-  const handleForgotPassword = async () => {
-    if (!email) {
-      alert("Please enter your email first");
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    if (!resetEmail.trim()) {
+      setError("Please enter your email address");
       return;
     }
 
     try {
-      await sendPasswordResetEmail(auth, email);
-      alert("Password reset email sent successfully");
+      setLoading(true);
+
+      const response = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${firebaseConfig.apiKey}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            requestType: "PASSWORD_RESET",
+            email: resetEmail.trim(),
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errorCode = data.error?.message;
+
+        const errorMessages = {
+          EMAIL_NOT_FOUND: "No account found with this email.",
+          INVALID_EMAIL: "Please enter a valid email address.",
+          TOO_MANY_ATTEMPTS_TRY_LATER:
+            "Too many attempts. Please try again later.",
+          OPERATION_NOT_ALLOWED:
+            "Password reset is not enabled in Firebase.",
+        };
+
+        throw new Error(
+          errorMessages[errorCode] || "Something went wrong: " + errorCode
+        );
+      }
+
+      alert(
+        "Password reset email sent successfully! Please check your inbox."
+      );
+
+      setResetEmail("");
+      setPage("login");
     } catch (error) {
-      alert(error.message);
+      setError(error.message);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -194,8 +240,7 @@ function App() {
         };
 
         throw new Error(
-          errorMessages[errorCode] ||
-            "Something went wrong: " + errorCode
+          errorMessages[errorCode] || "Something went wrong: " + errorCode
         );
       }
 
@@ -252,15 +297,62 @@ function App() {
     }
   };
 
+  // Logout
   const handleLogout = async () => {
-  try {
-    await signOut(auth);
-    localStorage.removeItem("token");
-    setPage("login");
-  } catch (error) {
-    alert(error.message);
+    try {
+      await signOut(auth);
+      localStorage.removeItem("token");
+      setPage("login");
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  // Forgot Password Page
+  if (page === "forgot") {
+    return (
+      <div className="container">
+        <div className="signup-box">
+          <h2>Forgot Password</h2>
+
+          <p>
+            Enter your registered email address.
+            We will send you a password reset link.
+          </p>
+
+          <form onSubmit={handleForgotPassword}>
+            <input
+              type="email"
+              placeholder="Enter your email"
+              value={resetEmail}
+              onChange={(e) => setResetEmail(e.target.value)}
+              required
+            />
+
+            {error && <p className="error">{error}</p>}
+
+            <button type="submit" disabled={loading}>
+              {loading ? "Sending..." : "Send Reset Link"}
+            </button>
+          </form>
+
+          <p>
+            <a
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                setError("");
+                setResetEmail("");
+                setPage("login");
+              }}
+            >
+              Back to Login
+            </a>
+          </p>
+        </div>
+      </div>
+    );
   }
-};
 
   // Profile Page
   if (page === "profile") {
@@ -316,55 +408,55 @@ function App() {
 
   // Welcome Page
   if (page === "welcome") {
-  return (
-    <div className="welcome-page">
+    return (
+      <div className="welcome-page">
+        <button onClick={handleLogout}>
+          Logout
+        </button>
 
-      <button onClick={handleLogout}>
-        Logout
-      </button>
+        <h2>Welcome to Expense Tracker!!!</h2>
 
-      <h2>Welcome to Expense Tracker!!!</h2>
+        <div className="profile-status">
+          <div className="verify-email">
+            <button onClick={handleVerifyEmail}>
+              Verify Email
+            </button>
+          </div>
 
-      <div className="profile-status">
-        <div className="verify-email">
-          <button onClick={handleVerifyEmail}>
-            Verify Email
-          </button>
+          {profileComplete ? (
+            <>
+              <p>Your profile is complete!</p>
+
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPage("profile");
+                }}
+              >
+                Edit Profile
+              </a>
+            </>
+          ) : (
+            <>
+              <p>Your profile is incomplete.</p>
+
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPage("profile");
+                }}
+              >
+                Complete Now
+              </a>
+            </>
+          )}
         </div>
-
-        {profileComplete ? (
-          <>
-            <p>Your profile is complete!</p>
-
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setPage("profile");
-              }}
-            >
-              Edit Profile
-            </a>
-          </>
-        ) : (
-          <>
-            <p>Your profile is incomplete.</p>
-
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setPage("profile");
-              }}
-            >
-              Complete Now
-            </a>
-          </>
-        )}
       </div>
-    </div>
-  );
-}
+    );
+  }
+
   // Login and Signup Page
   return (
     <div className="container">
@@ -410,7 +502,14 @@ function App() {
         </form>
 
         {page === "login" && (
-          <p className="forgot-password" onClick={handleForgotPassword}>
+          <p
+            className="forgot-password"
+            onClick={() => {
+              setError("");
+              setResetEmail("");
+              setPage("forgot");
+            }}
+          >
             Forgot Password?
           </p>
         )}

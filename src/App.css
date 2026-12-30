@@ -175,3 +175,13 @@ body {
   padding: 10px 20px;
   cursor: pointer;
 }
+.forgot-password {
+  cursor: pointer;
+  color: #007bff;
+  text-align: center;
+  margin-top: 15px;
+}
+
+.forgot-password:hover {
+  text-decoration: underline;
+}
