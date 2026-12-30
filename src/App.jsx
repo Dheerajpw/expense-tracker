@@ -1,11 +1,12 @@
 
-import { useState, useEffect} from "react";
+import { useState, useEffect } from "react";
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
-  onAuthStateChanged
+  onAuthStateChanged,
 } from "firebase/auth";
+
 import { auth, firebaseConfig } from "./firebase";
 import "./App.css";
 
@@ -16,59 +17,61 @@ function App() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  const [fullName, setFullName] = useState("");
+  const [photoURL, setPhotoURL] = useState("");
+
+  const [profileComplete, setProfileComplete] = useState(false);
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const [fullName, setFullName] = useState("");
-const [photoURL, setPhotoURL] = useState("");
+  // Check Firebase Login and Fetch Profile
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        try {
+          const token = await user.getIdToken();
 
-const [profileComplete, setProfileComplete] = useState(false);
+          localStorage.setItem("token", token);
 
-useEffect(() => {
-  const unsubscribe = onAuthStateChanged(auth, async (user) => {
-    if (user) {
-      try {
-        const token = await user.getIdToken();
+          const response = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                idToken: token,
+              }),
+            }
+          );
 
-        localStorage.setItem("token", token);
+          const data = await response.json();
 
-        const response = await fetch(
-          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              idToken: token,
-            }),
+          if (!response.ok) {
+            throw new Error(data.error.message);
           }
-        );
 
-        const data = await response.json();
+          const userData = data.users[0];
 
-        if (!response.ok) {
-          throw new Error(data.error.message);
+          setFullName(userData.displayName || "");
+          setPhotoURL(userData.photoUrl || "");
+          setProfileComplete(Boolean(userData.displayName));
+          setPage("welcome");
+        } catch (error) {
+          console.error("Profile fetch error:", error);
         }
-
-        const userData = data.users[0];
-
-        setFullName(userData.displayName || "");
-        setPhotoURL(userData.photoUrl || "");
-        setProfileComplete(Boolean(userData.displayName));
-        setPage("welcome");
-
-      } catch (error) {
-        console.error("Profile fetch error:", error);
+      } else {
+        localStorage.removeItem("token");
+        setPage("login");
       }
-    } else {
-      setPage("login");
-    }
-  });
+    });
 
-  return () => unsubscribe();
-}, []);
+    return () => unsubscribe();
+  }, []);
 
+  // Reset Fields
   const resetFields = () => {
     setEmail("");
     setPassword("");
@@ -89,11 +92,7 @@ useEffect(() => {
     try {
       setLoading(true);
 
-      await createUserWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
+      await createUserWithEmailAndPassword(auth, email, password);
 
       console.log("User has successfully signed up");
 
@@ -120,14 +119,14 @@ useEffect(() => {
         password
       );
 
-      const token = await userCredential.user.getIdToken();
       const user = userCredential.user;
-
-setFullName(user.displayName || "");
-setPhotoURL(user.photoURL || "");
-setProfileComplete(Boolean(user.displayName));
+      const token = await user.getIdToken();
 
       localStorage.setItem("token", token);
+
+      setFullName(user.displayName || "");
+      setPhotoURL(user.photoURL || "");
+      setProfileComplete(Boolean(user.displayName));
 
       resetFields();
       setPage("welcome");
@@ -152,125 +151,206 @@ setProfileComplete(Boolean(user.displayName));
       alert(error.message);
     }
   };
-const handleUpdateProfile = async (e) => {
-  e.preventDefault();
-  setError("");
 
-  try {
-    const token = localStorage.getItem("token");
+  // Verify Email
+  const handleVerifyEmail = async () => {
+    try {
+      const user = auth.currentUser;
 
-    const response = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${firebaseConfig.apiKey}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          idToken: token,
-          displayName: fullName,
-          photoUrl: photoURL,
-          returnSecureToken: true,
-        }),
+      if (!user) {
+        throw new Error("Please login again.");
       }
-    );
 
-    const data = await response.json();
+      const token = await user.getIdToken(true);
 
-    if (!response.ok) {
-      throw new Error(data.error.message);
+      localStorage.setItem("token", token);
+
+      const response = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${firebaseConfig.apiKey}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            requestType: "VERIFY_EMAIL",
+            idToken: token,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errorCode = data.error?.message;
+
+        const errorMessages = {
+          INVALID_ID_TOKEN: "Your session has expired. Please login again.",
+          USER_NOT_FOUND: "User account not found. Please login again.",
+          EMAIL_NOT_FOUND: "Email address not found.",
+          TOO_MANY_ATTEMPTS_TRY_LATER:
+            "Too many attempts. Please try again later.",
+        };
+
+        throw new Error(
+          errorMessages[errorCode] ||
+            "Something went wrong: " + errorCode
+        );
+      }
+
+      alert(
+        `Verification email sent to ${data.email}. Please check your inbox.`
+      );
+    } catch (error) {
+      alert(error.message || "Unable to send verification email.");
     }
+  };
 
-    localStorage.setItem("token", data.idToken);
+  // Update Profile
+  const handleUpdateProfile = async (e) => {
+    e.preventDefault();
+    setError("");
 
-    setProfileComplete(true);
-alert("Profile updated successfully!");
-setPage("welcome");
-  } catch (error) {
-    setError(error.message);
-  }
-};
+    try {
+      setLoading(true);
 
-    
+      const token = localStorage.getItem("token");
+
+      const response = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${firebaseConfig.apiKey}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            idToken: token,
+            displayName: fullName,
+            photoUrl: photoURL,
+            returnSecureToken: true,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error.message);
+      }
+
+      localStorage.setItem("token", data.idToken);
+
+      setProfileComplete(Boolean(fullName.trim()));
+
+      alert("Profile updated successfully!");
+      setPage("welcome");
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Profile Page
   if (page === "profile") {
-  return (
-    <div className="profile-page">
-      <h2>Winners never quit, Quitters never win.</h2>
+    return (
+      <div className="profile-page">
+        <h2>Winners never quit, Quitters never win.</h2>
 
-      <div className="profile-card">
-        <h3>Your Profile is 64% completed</h3>
-        <p>
-          Complete Profile has higher chances of landing a job now
-        </p>
+        <div className="profile-card">
+          <h3>Your Profile is 64% completed</h3>
 
-        <button onClick={() => setPage("welcome")}>
-          Cancel
-        </button>
+          <p>
+            Complete Profile has higher chances of landing a job now
+          </p>
 
-        <hr />
+          <button onClick={() => setPage("welcome")}>
+            Cancel
+          </button>
 
-        <h3>Contact Details</h3>
+          <hr />
 
-        <form onSubmit={handleUpdateProfile}>
-  <label>Full Name:</label>
-  <input
-    type="text"
-    placeholder="Enter your full name"
-    value={fullName}
-    onChange={(e) => setFullName(e.target.value)}
-    required
-  />
+          <h3>Contact Details</h3>
 
-  <label>Profile Photo URL:</label>
-  <input
-    type="url"
-    placeholder="Enter profile photo URL"
-    value={photoURL}
-    onChange={(e) => setPhotoURL(e.target.value)}
-  />
+          <form onSubmit={handleUpdateProfile}>
+            <label>Full Name:</label>
 
-  {error && <p className="error">{error}</p>}
+            <input
+              type="text"
+              placeholder="Enter your full name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+            />
 
-  <button type="submit">Update</button>
-</form>
+            <label>Profile Photo URL:</label>
+
+            <input
+              type="url"
+              placeholder="Enter profile photo URL"
+              value={photoURL}
+              onChange={(e) => setPhotoURL(e.target.value)}
+            />
+
+            {error && <p className="error">{error}</p>}
+
+            <button type="submit" disabled={loading}>
+              {loading ? "Updating..." : "Update"}
+            </button>
+          </form>
+        </div>
       </div>
-    </div>
-  );
-}
+    );
+  }
 
-  // Welcome Screen
- if (page === "welcome") {
-  return (
-    <div className="welcome-page">
-      <h2>Welcome to Expense Tracker!!!</h2>
+  // Welcome Page
+  if (page === "welcome") {
+    return (
+      <div className="welcome-page">
+        <h2>Welcome to Expense Tracker!!!</h2>
 
-    <div className="profile-status">
-  {profileComplete ? (
-    <>
-      <p>Your profile is complete!</p>
-      <a href="#" onClick={(e) => {
-        e.preventDefault();
-        setPage("profile");
-      }}>
-        Edit Profile
-      </a>
-    </>
-  ) : (
-    <>
-      <p>Your profile is incomplete.</p>
-      <a href="#" onClick={(e) => {
-        e.preventDefault();
-        setPage("profile");
-      }}>
-        Complete Now
-      </a>
-    </>
-  )}
-</div>
-    </div>
-  );
-}
+        <div className="profile-status">
+          <div className="verify-email">
+            <button onClick={handleVerifyEmail}>
+              Verify Email
+            </button>
+          </div>
 
+          {profileComplete ? (
+            <>
+              <p>Your profile is complete!</p>
+
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPage("profile");
+                }}
+              >
+                Edit Profile
+              </a>
+            </>
+          ) : (
+            <>
+              <p>Your profile is incomplete.</p>
+
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setPage("profile");
+                }}
+              >
+                Complete Now
+              </a>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Login and Signup Page
   return (
     <div className="container">
       <div className="signup-box">
