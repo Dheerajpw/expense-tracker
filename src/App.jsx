@@ -25,6 +25,12 @@ function App() {
 
   const [profileComplete, setProfileComplete] = useState(false);
 
+  // Expense States
+const [amount, setAmount] = useState("");
+const [description, setDescription] = useState("");
+const [category, setCategory] = useState("Food");
+const [expenses, setExpenses] = useState([]);
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -308,6 +314,24 @@ function App() {
     }
   };
 
+  // Add Expense
+const handleAddExpense = (e) => {
+  e.preventDefault();
+
+  const newExpense = {
+    id: Date.now(),
+    amount: amount,
+    description: description,
+    category: category,
+  };
+
+  setExpenses((prevExpenses) => [...prevExpenses, newExpense]);
+
+  setAmount("");
+  setDescription("");
+  setCategory("Food");
+};
+
   // Forgot Password Page
   if (page === "forgot") {
     return (
@@ -453,6 +477,58 @@ function App() {
             </>
           )}
         </div>
+{/* Add Expense Form */}
+<div className="expense-container">
+  <h2>Add Daily Expense</h2>
+
+  <form onSubmit={handleAddExpense}>
+    <input
+      type="number"
+      placeholder="Enter Amount"
+      value={amount}
+      onChange={(e) => setAmount(e.target.value)}
+      min="0.01"
+      step="0.01"
+      required
+    />
+
+    <input
+      type="text"
+      placeholder="Enter Description"
+      value={description}
+      onChange={(e) => setDescription(e.target.value)}
+      required
+    />
+
+    <select
+      value={category}
+      onChange={(e) => setCategory(e.target.value)}
+    >
+      <option value="Food">Food</option>
+      <option value="Petrol">Petrol</option>
+      <option value="Salary">Salary</option>
+      <option value="Shopping">Shopping</option>
+      <option value="Other">Other</option>
+    </select>
+
+    <button type="submit">Add Expense</button>
+  </form>
+
+  <h2>Your Expenses</h2>
+
+  {expenses.length === 0 ? (
+    <p>No expenses added yet.</p>
+  ) : (
+    expenses.map((expense) => (
+      <div className="expense-item" key={expense.id}>
+        <p>Amount: ₹{expense.amount}</p>
+        <p>Description: {expense.description}</p>
+        <p>Category: {expense.category}</p>
+      </div>
+    ))
+  )}
+</div>
+
       </div>
     );
   }
