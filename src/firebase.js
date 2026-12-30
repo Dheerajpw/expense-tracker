@@ -11,7 +11,8 @@ export const firebaseConfig = {
   projectId: "expense-tracker-e4f19",
   storageBucket: "expense-tracker-e4f19.firebasestorage.app",
   messagingSenderId: "417817769331",
-  appId: "1:417817769331:web:e01d11de1c5f021d160106"
+  appId: "1:417817769331:web:e01d11de1c5f021d160106",
+  databaseURL: "https://expense-tracker-e4f19-default-rtdb.asia-southeast1.firebasedatabase.app"
 };
 
 // Initialize Firebase

@@ -26,15 +26,19 @@ function App() {
   const [profileComplete, setProfileComplete] = useState(false);
 
   // Expense States
-const [amount, setAmount] = useState("");
-const [description, setDescription] = useState("");
-const [category, setCategory] = useState("Food");
-const [expenses, setExpenses] = useState([]);
+  const [amount, setAmount] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("Food");
+  const [expenses, setExpenses] = useState([]);
+  const [expenseLoading, setExpenseLoading] = useState(false);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Check Firebase Login and Fetch Profile
+  // Firebase Database URL
+  const databaseURL = firebaseConfig.databaseURL.replace(/\/$/, "");
+
+  // Check Firebase Login, Fetch Profile and Expenses
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
@@ -43,6 +47,7 @@ const [expenses, setExpenses] = useState([]);
 
           localStorage.setItem("token", token);
 
+          // Fetch User Profile
           const response = await fetch(
             `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
             {
@@ -67,12 +72,39 @@ const [expenses, setExpenses] = useState([]);
           setFullName(userData.displayName || "");
           setPhotoURL(userData.photoUrl || "");
           setProfileComplete(Boolean(userData.displayName));
+
+          // GET Expenses from Firebase
+          try {
+            const expenseResponse = await fetch(
+              `${databaseURL}/expenses/${user.uid}.json?auth=${encodeURIComponent(token)}`
+            );
+
+            const expenseData = await expenseResponse.json();
+
+            if (!expenseResponse.ok) {
+              throw new Error("Unable to fetch expenses");
+            }
+
+            const loadedExpenses = expenseData
+              ? Object.entries(expenseData).map(([id, expense]) => ({
+                  id,
+                  ...expense,
+                }))
+              : [];
+
+            setExpenses(loadedExpenses);
+          } catch (expenseError) {
+            console.error("Expense fetch error:", expenseError);
+            alert("Unable to load expenses from Firebase.");
+          }
+
           setPage("welcome");
         } catch (error) {
           console.error("Profile fetch error:", error);
         }
       } else {
         localStorage.removeItem("token");
+        setExpenses([]);
         setPage("login");
       }
     });
@@ -308,29 +340,75 @@ const [expenses, setExpenses] = useState([]);
     try {
       await signOut(auth);
       localStorage.removeItem("token");
+      setExpenses([]);
       setPage("login");
     } catch (error) {
       alert(error.message);
     }
   };
 
-  // Add Expense
-const handleAddExpense = (e) => {
-  e.preventDefault();
+  // Add Expense using POST API
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
 
-  const newExpense = {
-    id: Date.now(),
-    amount: amount,
-    description: description,
-    category: category,
+    try {
+      setExpenseLoading(true);
+
+      const user = auth.currentUser;
+
+      if (!user) {
+        throw new Error("Please login again.");
+      }
+
+      const token = await user.getIdToken();
+
+      const newExpense = {
+        amount: Number(amount),
+        description: description.trim(),
+        category: category,
+        createdAt: Date.now(),
+      };
+
+      const response = await fetch(
+        `${databaseURL}/expenses/${user.uid}.json?auth=${encodeURIComponent(token)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(newExpense),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to save expense.");
+      }
+
+      // Add expense to screen only after successful response
+      const savedExpense = {
+        id: data.name,
+        ...newExpense,
+      };
+
+      setExpenses((prevExpenses) => [
+        ...prevExpenses,
+        savedExpense,
+      ]);
+
+      setAmount("");
+      setDescription("");
+      setCategory("Food");
+
+      alert("Expense added successfully!");
+    } catch (error) {
+      console.error("Add expense error:", error);
+      alert(error.message || "Unable to add expense.");
+    } finally {
+      setExpenseLoading(false);
+    }
   };
-
-  setExpenses((prevExpenses) => [...prevExpenses, newExpense]);
-
-  setAmount("");
-  setDescription("");
-  setCategory("Food");
-};
 
   // Forgot Password Page
   if (page === "forgot") {
@@ -477,58 +555,60 @@ const handleAddExpense = (e) => {
             </>
           )}
         </div>
-{/* Add Expense Form */}
-<div className="expense-container">
-  <h2>Add Daily Expense</h2>
 
-  <form onSubmit={handleAddExpense}>
-    <input
-      type="number"
-      placeholder="Enter Amount"
-      value={amount}
-      onChange={(e) => setAmount(e.target.value)}
-      min="0.01"
-      step="0.01"
-      required
-    />
+        {/* Add Expense Form */}
+        <div className="expense-container">
+          <h2>Add Daily Expense</h2>
 
-    <input
-      type="text"
-      placeholder="Enter Description"
-      value={description}
-      onChange={(e) => setDescription(e.target.value)}
-      required
-    />
+          <form onSubmit={handleAddExpense}>
+            <input
+              type="number"
+              placeholder="Enter Amount"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              min="0.01"
+              step="0.01"
+              required
+            />
 
-    <select
-      value={category}
-      onChange={(e) => setCategory(e.target.value)}
-    >
-      <option value="Food">Food</option>
-      <option value="Petrol">Petrol</option>
-      <option value="Salary">Salary</option>
-      <option value="Shopping">Shopping</option>
-      <option value="Other">Other</option>
-    </select>
+            <input
+              type="text"
+              placeholder="Enter Description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              required
+            />
 
-    <button type="submit">Add Expense</button>
-  </form>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              <option value="Food">Food</option>
+              <option value="Petrol">Petrol</option>
+              <option value="Salary">Salary</option>
+              <option value="Shopping">Shopping</option>
+              <option value="Other">Other</option>
+            </select>
 
-  <h2>Your Expenses</h2>
+            <button type="submit" disabled={expenseLoading}>
+              {expenseLoading ? "Saving..." : "Add Expense"}
+            </button>
+          </form>
 
-  {expenses.length === 0 ? (
-    <p>No expenses added yet.</p>
-  ) : (
-    expenses.map((expense) => (
-      <div className="expense-item" key={expense.id}>
-        <p>Amount: ₹{expense.amount}</p>
-        <p>Description: {expense.description}</p>
-        <p>Category: {expense.category}</p>
-      </div>
-    ))
-  )}
-</div>
+          <h2>Your Expenses</h2>
 
+          {expenses.length === 0 ? (
+            <p>No expenses added yet.</p>
+          ) : (
+            expenses.map((expense) => (
+              <div className="expense-item" key={expense.id}>
+                <p>Amount: ₹{expense.amount}</p>
+                <p>Description: {expense.description}</p>
+                <p>Category: {expense.category}</p>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     );
   }
