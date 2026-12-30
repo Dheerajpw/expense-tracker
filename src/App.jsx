@@ -31,6 +31,7 @@ function App() {
   const [category, setCategory] = useState("Food");
   const [expenses, setExpenses] = useState([]);
   const [expenseLoading, setExpenseLoading] = useState(false);
+  const [editingExpenseId, setEditingExpenseId] = useState(null);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -410,6 +411,108 @@ function App() {
     }
   };
 
+  // Delete Expense using DELETE API
+const handleDeleteExpense = async (expenseId) => {
+  try {
+    const user = auth.currentUser;
+
+    if (!user) {
+      throw new Error("Please login again.");
+    }
+
+    const token = await user.getIdToken();
+
+    const response = await fetch(
+      `${databaseURL}/expenses/${user.uid}/${expenseId}.json?auth=${encodeURIComponent(token)}`,
+      {
+        method: "DELETE",
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error("Failed to delete expense.");
+    }
+
+    setExpenses((prevExpenses) =>
+      prevExpenses.filter((expense) => expense.id !== expenseId)
+    );
+
+    console.log("Expense successfuly deleted");
+  } catch (error) {
+    console.error("Delete expense error:", error);
+    alert(error.message);
+  }
+};
+
+// Edit Expense - Load Existing Details
+const handleEditExpense = (expense) => {
+  setEditingExpenseId(expense.id);
+  setAmount(expense.amount);
+  setDescription(expense.description);
+  setCategory(expense.category);
+};
+
+// Update Expense using PUT API
+const handleUpdateExpense = async (e) => {
+  e.preventDefault();
+
+  try {
+    const user = auth.currentUser;
+
+    if (!user) {
+      throw new Error("Please login again.");
+    }
+
+    const token = await user.getIdToken();
+
+    const existingExpense = expenses.find(
+      (expense) => expense.id === editingExpenseId
+    );
+
+    if (!existingExpense) {
+      throw new Error("Expense not found.");
+    }
+
+    const updatedExpense = {
+      ...existingExpense,
+      amount: Number(amount),
+      description: description.trim(),
+      category: category,
+    };
+
+    const response = await fetch(
+      `${databaseURL}/expenses/${user.uid}/${editingExpenseId}.json?auth=${encodeURIComponent(token)}`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(updatedExpense),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error("Failed to update expense.");
+    }
+
+    setExpenses((prevExpenses) =>
+      prevExpenses.map((expense) =>
+        expense.id === editingExpenseId ? updatedExpense : expense
+      )
+    );
+
+    setEditingExpenseId(null);
+    setAmount("");
+    setDescription("");
+    setCategory("Food");
+
+    alert("Expense updated successfully!");
+  } catch (error) {
+    console.error("Update expense error:", error);
+    alert(error.message);
+  }
+};
+
   // Forgot Password Page
   if (page === "forgot") {
     return (
@@ -560,7 +663,7 @@ function App() {
         <div className="expense-container">
           <h2>Add Daily Expense</h2>
 
-          <form onSubmit={handleAddExpense}>
+         <form onSubmit={editingExpenseId ? handleUpdateExpense : handleAddExpense}>
             <input
               type="number"
               placeholder="Enter Amount"
@@ -591,8 +694,26 @@ function App() {
             </select>
 
             <button type="submit" disabled={expenseLoading}>
-              {expenseLoading ? "Saving..." : "Add Expense"}
-            </button>
+  {expenseLoading
+    ? "Please wait..."
+    : editingExpenseId
+    ? "Update Expense"
+    : "Add Expense"}
+</button>
+
+{editingExpenseId && (
+  <button
+    type="button"
+    onClick={() => {
+      setEditingExpenseId(null);
+      setAmount("");
+      setDescription("");
+      setCategory("Food");
+    }}
+  >
+    Cancel Edit
+  </button>
+)}
           </form>
 
           <h2>Your Expenses</h2>
@@ -605,6 +726,14 @@ function App() {
                 <p>Amount: ₹{expense.amount}</p>
                 <p>Description: {expense.description}</p>
                 <p>Category: {expense.category}</p>
+
+                <button onClick={() => handleEditExpense(expense)}>
+                  Edit
+                </button>
+
+                <button onClick={() => handleDeleteExpense(expense.id)}>
+                  Delete
+                </button>
               </div>
             ))
           )}
