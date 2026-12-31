@@ -1,5 +1,19 @@
-
 import { useState, useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+
+import {
+  login,
+  logout,
+  updateToken,
+} from "./redux/authSlice";
+
+import {
+  setExpenses,
+  addExpense,
+  deleteExpense,
+  updateExpense,
+  clearExpenses,
+} from "./redux/expensesSlice";
 
 import {
   createUserWithEmailAndPassword,
@@ -12,34 +26,91 @@ import { auth, firebaseConfig } from "./firebase";
 import "./App.css";
 
 function App() {
+  const dispatch = useDispatch();
+
+  // Redux Auth State
+  const isAuthenticated = useSelector(
+    (state) => state.auth.isAuthenticated
+  );
+
+  const authToken = useSelector(
+    (state) => state.auth.token
+  );
+
+  const userId = useSelector(
+    (state) => state.auth.userId
+  );
+
+  // Redux Expenses State
+  const expenses = useSelector(
+    (state) => state.expenses.expenses
+  );
+
+  // Local UI State
   const [page, setPage] = useState("login");
 
   const [email, setEmail] = useState("");
   const [resetEmail, setResetEmail] = useState("");
-
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [fullName, setFullName] = useState("");
   const [photoURL, setPhotoURL] = useState("");
-
   const [profileComplete, setProfileComplete] = useState(false);
 
-  // Expense States
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("Food");
-  const [expenses, setExpenses] = useState([]);
+
   const [expenseLoading, setExpenseLoading] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState(null);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Firebase Database URL
   const databaseURL = firebaseConfig.databaseURL.replace(/\/$/, "");
 
-  // Check Firebase Login, Fetch Profile and Expenses
+  // Total Expenses
+  const totalExpenses = expenses.reduce(
+    (total, expense) => total + Number(expense.amount || 0),
+    0
+  );
+
+  const showPremiumButton = totalExpenses > 10000;
+
+  // Refresh Firebase Token
+  const refreshToken = async (user) => {
+    const token = await user.getIdToken();
+
+    localStorage.setItem("token", token);
+    dispatch(updateToken(token));
+
+    return token;
+  };
+
+  // Fetch Expenses
+  const fetchExpenses = async (uid, token) => {
+    const response = await fetch(
+      `${databaseURL}/expenses/${uid}.json?auth=${encodeURIComponent(token)}`
+    );
+
+    if (!response.ok) {
+      throw new Error("Unable to fetch expenses.");
+    }
+
+    const expenseData = await response.json();
+
+    const loadedExpenses = expenseData
+      ? Object.entries(expenseData).map(([id, expense]) => ({
+          id,
+          ...expense,
+        }))
+      : [];
+
+    dispatch(setExpenses(loadedExpenses));
+  };
+
+  // Firebase Authentication Listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
@@ -48,8 +119,15 @@ function App() {
 
           localStorage.setItem("token", token);
 
+          dispatch(
+            login({
+              token,
+              userId: user.uid,
+            })
+          );
+
           // Fetch User Profile
-          const response = await fetch(
+          const profileResponse = await fetch(
             `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
             {
               method: "POST",
@@ -62,86 +140,74 @@ function App() {
             }
           );
 
-          const data = await response.json();
+          const profileData = await profileResponse.json();
 
-          if (!response.ok) {
-            throw new Error(data.error.message);
-          }
+          if (profileResponse.ok && profileData.users?.length > 0) {
+            const userProfile = profileData.users[0];
 
-          const userData = data.users[0];
+            setFullName(userProfile.displayName || "");
+            setPhotoURL(userProfile.photoUrl || "");
 
-          setFullName(userData.displayName || "");
-          setPhotoURL(userData.photoUrl || "");
-          setProfileComplete(Boolean(userData.displayName));
-
-          // GET Expenses from Firebase
-          try {
-            const expenseResponse = await fetch(
-              `${databaseURL}/expenses/${user.uid}.json?auth=${encodeURIComponent(token)}`
+            setProfileComplete(
+              Boolean(userProfile.displayName && userProfile.photoUrl)
             );
-
-            const expenseData = await expenseResponse.json();
-
-            if (!expenseResponse.ok) {
-              throw new Error("Unable to fetch expenses");
-            }
-
-            const loadedExpenses = expenseData
-              ? Object.entries(expenseData).map(([id, expense]) => ({
-                  id,
-                  ...expense,
-                }))
-              : [];
-
-            setExpenses(loadedExpenses);
-          } catch (expenseError) {
-            console.error("Expense fetch error:", expenseError);
-            alert("Unable to load expenses from Firebase.");
           }
+
+          // Fetch Expenses into Redux
+          await fetchExpenses(user.uid, token);
 
           setPage("welcome");
-        } catch (error) {
-          console.error("Profile fetch error:", error);
+        } catch (err) {
+          console.error(err);
+          setError(err.message);
         }
       } else {
         localStorage.removeItem("token");
-        setExpenses([]);
+
+        dispatch(logout());
+        dispatch(clearExpenses());
+
+        setProfileComplete(false);
+        setFullName("");
+        setPhotoURL("");
         setPage("login");
       }
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [dispatch]);
 
-  // Reset Fields
+  // Reset Form Fields
   const resetFields = () => {
     setEmail("");
     setPassword("");
     setConfirmPassword("");
-    setError("");
   };
 
   // Signup
   const handleSignup = async (e) => {
     e.preventDefault();
+
     setError("");
 
     if (password !== confirmPassword) {
-      setError("Passwords do not match");
+      setError("Passwords do not match.");
       return;
     }
 
     try {
       setLoading(true);
 
-      await createUserWithEmailAndPassword(auth, email, password);
-
-      console.log("User has successfully signed up");
+      await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
 
       resetFields();
-      setPage("login");
-    } catch (error) {
-      setError(error.message);
+      setPage("welcome");
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -150,6 +216,7 @@ function App() {
   // Login
   const handleLogin = async (e) => {
     e.preventDefault();
+
     setError("");
 
     try {
@@ -166,14 +233,17 @@ function App() {
 
       localStorage.setItem("token", token);
 
-      setFullName(user.displayName || "");
-      setPhotoURL(user.photoURL || "");
-      setProfileComplete(Boolean(user.displayName));
+      dispatch(
+        login({
+          token,
+          userId: user.uid,
+        })
+      );
 
       resetFields();
       setPage("welcome");
-    } catch (error) {
-      alert("Invalid email or password");
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -182,12 +252,8 @@ function App() {
   // Forgot Password
   const handleForgotPassword = async (e) => {
     e.preventDefault();
-    setError("");
 
-    if (!resetEmail.trim()) {
-      setError("Please enter your email address");
-      return;
-    }
+    setError("");
 
     try {
       setLoading(true);
@@ -201,7 +267,7 @@ function App() {
           },
           body: JSON.stringify({
             requestType: "PASSWORD_RESET",
-            email: resetEmail.trim(),
+            email: resetEmail,
           }),
         }
       );
@@ -209,30 +275,17 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        const errorCode = data.error?.message;
-
-        const errorMessages = {
-          EMAIL_NOT_FOUND: "No account found with this email.",
-          INVALID_EMAIL: "Please enter a valid email address.",
-          TOO_MANY_ATTEMPTS_TRY_LATER:
-            "Too many attempts. Please try again later.",
-          OPERATION_NOT_ALLOWED:
-            "Password reset is not enabled in Firebase.",
-        };
-
         throw new Error(
-          errorMessages[errorCode] || "Something went wrong: " + errorCode
+          data.error?.message || "Unable to send password reset email."
         );
       }
 
-      alert(
-        "Password reset email sent successfully! Please check your inbox."
-      );
+      alert("Password reset email sent successfully!");
 
       setResetEmail("");
       setPage("login");
-    } catch (error) {
-      setError(error.message);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -240,16 +293,19 @@ function App() {
 
   // Verify Email
   const handleVerifyEmail = async () => {
+    setError("");
+
     try {
       const user = auth.currentUser;
 
       if (!user) {
-        throw new Error("Please login again.");
+        throw new Error("Please login first.");
       }
 
       const token = await user.getIdToken(true);
 
       localStorage.setItem("token", token);
+      dispatch(updateToken(token));
 
       const response = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${firebaseConfig.apiKey}`,
@@ -268,38 +324,33 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        const errorCode = data.error?.message;
-
-        const errorMessages = {
-          INVALID_ID_TOKEN: "Your session has expired. Please login again.",
-          USER_NOT_FOUND: "User account not found. Please login again.",
-          EMAIL_NOT_FOUND: "Email address not found.",
-          TOO_MANY_ATTEMPTS_TRY_LATER:
-            "Too many attempts. Please try again later.",
-        };
-
         throw new Error(
-          errorMessages[errorCode] || "Something went wrong: " + errorCode
+          data.error?.message || "Unable to send verification email."
         );
       }
 
-      alert(
-        `Verification email sent to ${data.email}. Please check your inbox.`
-      );
-    } catch (error) {
-      alert(error.message || "Unable to send verification email.");
+      alert("Verification email sent to your email address!");
+    } catch (err) {
+      setError(err.message);
     }
   };
 
   // Update Profile
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
+
     setError("");
 
     try {
       setLoading(true);
 
-      const token = localStorage.getItem("token");
+      const user = auth.currentUser;
+
+      if (!user) {
+        throw new Error("Please login first.");
+      }
+
+      const token = await user.getIdToken();
 
       const response = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${firebaseConfig.apiKey}`,
@@ -320,17 +371,20 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error.message);
+        throw new Error(
+          data.error?.message || "Unable to update profile."
+        );
       }
 
       localStorage.setItem("token", data.idToken);
+      dispatch(updateToken(data.idToken));
 
-      setProfileComplete(Boolean(fullName.trim()));
+      setProfileComplete(true);
+      setPage("welcome");
 
       alert("Profile updated successfully!");
-      setPage("welcome");
-    } catch (error) {
-      setError(error.message);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -340,17 +394,28 @@ function App() {
   const handleLogout = async () => {
     try {
       await signOut(auth);
+
       localStorage.removeItem("token");
-      setExpenses([]);
+
+      dispatch(logout());
+      dispatch(clearExpenses());
+
       setPage("login");
-    } catch (error) {
-      alert(error.message);
+    } catch (err) {
+      setError(err.message);
     }
   };
 
-  // Add Expense using POST API
+  // Add Expense
   const handleAddExpense = async (e) => {
     e.preventDefault();
+
+    setError("");
+
+    if (!amount || !description) {
+      setError("Please enter amount and description.");
+      return;
+    }
 
     try {
       setExpenseLoading(true);
@@ -358,16 +423,16 @@ function App() {
       const user = auth.currentUser;
 
       if (!user) {
-        throw new Error("Please login again.");
+        throw new Error("Please login first.");
       }
 
-      const token = await user.getIdToken();
+      const token = await refreshToken(user);
 
       const newExpense = {
         amount: Number(amount),
-        description: description.trim(),
-        category: category,
-        createdAt: Date.now(),
+        description,
+        category,
+        date: new Date().toISOString(),
       };
 
       const response = await fetch(
@@ -384,177 +449,153 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to save expense.");
+        throw new Error("Unable to add expense.");
       }
 
-      // Add expense to screen only after successful response
       const savedExpense = {
         id: data.name,
         ...newExpense,
       };
 
-      setExpenses((prevExpenses) => [
-        ...prevExpenses,
-        savedExpense,
-      ]);
+      dispatch(addExpense(savedExpense));
 
       setAmount("");
       setDescription("");
       setCategory("Food");
-
-      alert("Expense added successfully!");
-    } catch (error) {
-      console.error("Add expense error:", error);
-      alert(error.message || "Unable to add expense.");
+    } catch (err) {
+      setError(err.message);
     } finally {
       setExpenseLoading(false);
     }
   };
 
-  // Delete Expense using DELETE API
-const handleDeleteExpense = async (expenseId) => {
-  try {
-    const user = auth.currentUser;
+  // Delete Expense
+  const handleDeleteExpense = async (expenseId) => {
+    setError("");
 
-    if (!user) {
-      throw new Error("Please login again.");
-    }
+    try {
+      const user = auth.currentUser;
 
-    const token = await user.getIdToken();
-
-    const response = await fetch(
-      `${databaseURL}/expenses/${user.uid}/${expenseId}.json?auth=${encodeURIComponent(token)}`,
-      {
-        method: "DELETE",
+      if (!user) {
+        throw new Error("Please login first.");
       }
-    );
 
-    if (!response.ok) {
-      throw new Error("Failed to delete expense.");
-    }
+      const token = await refreshToken(user);
 
-    setExpenses((prevExpenses) =>
-      prevExpenses.filter((expense) => expense.id !== expenseId)
-    );
+      const response = await fetch(
+        `${databaseURL}/expenses/${user.uid}/${expenseId}.json?auth=${encodeURIComponent(token)}`,
+        {
+          method: "DELETE",
+        }
+      );
 
-    console.log("Expense successfuly deleted");
-  } catch (error) {
-    console.error("Delete expense error:", error);
-    alert(error.message);
-  }
-};
-
-// Edit Expense - Load Existing Details
-const handleEditExpense = (expense) => {
-  setEditingExpenseId(expense.id);
-  setAmount(expense.amount);
-  setDescription(expense.description);
-  setCategory(expense.category);
-};
-
-// Update Expense using PUT API
-const handleUpdateExpense = async (e) => {
-  e.preventDefault();
-
-  try {
-    const user = auth.currentUser;
-
-    if (!user) {
-      throw new Error("Please login again.");
-    }
-
-    const token = await user.getIdToken();
-
-    const existingExpense = expenses.find(
-      (expense) => expense.id === editingExpenseId
-    );
-
-    if (!existingExpense) {
-      throw new Error("Expense not found.");
-    }
-
-    const updatedExpense = {
-      ...existingExpense,
-      amount: Number(amount),
-      description: description.trim(),
-      category: category,
-    };
-
-    const response = await fetch(
-      `${databaseURL}/expenses/${user.uid}/${editingExpenseId}.json?auth=${encodeURIComponent(token)}`,
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(updatedExpense),
+      if (!response.ok) {
+        throw new Error("Unable to delete expense.");
       }
-    );
 
-    if (!response.ok) {
-      throw new Error("Failed to update expense.");
+      dispatch(deleteExpense(expenseId));
+    } catch (err) {
+      setError(err.message);
     }
+  };
 
-    setExpenses((prevExpenses) =>
-      prevExpenses.map((expense) =>
-        expense.id === editingExpenseId ? updatedExpense : expense
-      )
-    );
+  // Select Expense for Editing
+  const handleEditExpense = (expense) => {
+    setEditingExpenseId(expense.id);
 
-    setEditingExpenseId(null);
-    setAmount("");
-    setDescription("");
-    setCategory("Food");
+    setAmount(expense.amount);
+    setDescription(expense.description);
+    setCategory(expense.category);
+  };
 
-    alert("Expense updated successfully!");
-  } catch (error) {
-    console.error("Update expense error:", error);
-    alert(error.message);
-  }
-};
+  // Update Expense
+  const handleUpdateExpense = async (e) => {
+    e.preventDefault();
+
+    setError("");
+
+    try {
+      setExpenseLoading(true);
+
+      const user = auth.currentUser;
+
+      if (!user) {
+        throw new Error("Please login first.");
+      }
+
+      const token = await refreshToken(user);
+
+      const updatedExpense = {
+        id: editingExpenseId,
+        amount: Number(amount),
+        description,
+        category,
+        date: new Date().toISOString(),
+      };
+
+      const response = await fetch(
+        `${databaseURL}/expenses/${user.uid}/${editingExpenseId}.json?auth=${encodeURIComponent(token)}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            amount: updatedExpense.amount,
+            description: updatedExpense.description,
+            category: updatedExpense.category,
+            date: updatedExpense.date,
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Unable to update expense.");
+      }
+
+      dispatch(updateExpense(updatedExpense));
+
+      setEditingExpenseId(null);
+      setAmount("");
+      setDescription("");
+      setCategory("Food");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExpenseLoading(false);
+    }
+  };
+
+  // Premium Button
+  const handleActivatePremium = () => {
+    alert("Premium feature coming soon!");
+  };
 
   // Forgot Password Page
   if (page === "forgot") {
     return (
       <div className="container">
-        <div className="signup-box">
-          <h2>Forgot Password</h2>
+        <h2>Forgot Password</h2>
 
-          <p>
-            Enter your registered email address.
-            We will send you a password reset link.
-          </p>
+        {error && <p className="error">{error}</p>}
 
-          <form onSubmit={handleForgotPassword}>
-            <input
-              type="email"
-              placeholder="Enter your email"
-              value={resetEmail}
-              onChange={(e) => setResetEmail(e.target.value)}
-              required
-            />
+        <form onSubmit={handleForgotPassword}>
+          <input
+            type="email"
+            placeholder="Enter your email"
+            value={resetEmail}
+            onChange={(e) => setResetEmail(e.target.value)}
+            required
+          />
 
-            {error && <p className="error">{error}</p>}
+          <button type="submit" disabled={loading}>
+            {loading ? "Sending..." : "Send Reset Email"}
+          </button>
+        </form>
 
-            <button type="submit" disabled={loading}>
-              {loading ? "Sending..." : "Send Reset Link"}
-            </button>
-          </form>
-
-          <p>
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setError("");
-                setResetEmail("");
-                setPage("login");
-              }}
-            >
-              Back to Login
-            </a>
-          </p>
-        </div>
+        <button onClick={() => setPage("login")}>
+          Back to Login
+        </button>
       </div>
     );
   }
@@ -562,275 +603,355 @@ const handleUpdateExpense = async (e) => {
   // Profile Page
   if (page === "profile") {
     return (
-      <div className="profile-page">
-        <h2>Winners never quit, Quitters never win.</h2>
+      <div className="container">
+        <h2>Complete Your Profile</h2>
 
-        <div className="profile-card">
-          <h3>Your Profile is 64% completed</h3>
+        {error && <p className="error">{error}</p>}
 
-          <p>
-            Complete Profile has higher chances of landing a job now
-          </p>
-
-          <button onClick={() => setPage("welcome")}>
-            Cancel
-          </button>
-
-          <hr />
-
-          <h3>Contact Details</h3>
-
-          <form onSubmit={handleUpdateProfile}>
-            <label>Full Name:</label>
-
-            <input
-              type="text"
-              placeholder="Enter your full name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-            />
-
-            <label>Profile Photo URL:</label>
-
-            <input
-              type="url"
-              placeholder="Enter profile photo URL"
-              value={photoURL}
-              onChange={(e) => setPhotoURL(e.target.value)}
-            />
-
-            {error && <p className="error">{error}</p>}
-
-            <button type="submit" disabled={loading}>
-              {loading ? "Updating..." : "Update"}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  // Welcome Page
-  if (page === "welcome") {
-    return (
-      <div className="welcome-page">
-        <button onClick={handleLogout}>
-          Logout
-        </button>
-
-        <h2>Welcome to Expense Tracker!!!</h2>
-
-        <div className="profile-status">
-          <div className="verify-email">
-            <button onClick={handleVerifyEmail}>
-              Verify Email
-            </button>
-          </div>
-
-          {profileComplete ? (
-            <>
-              <p>Your profile is complete!</p>
-
-              <a
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setPage("profile");
-                }}
-              >
-                Edit Profile
-              </a>
-            </>
-          ) : (
-            <>
-              <p>Your profile is incomplete.</p>
-
-              <a
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setPage("profile");
-                }}
-              >
-                Complete Now
-              </a>
-            </>
-          )}
-        </div>
-
-        {/* Add Expense Form */}
-        <div className="expense-container">
-          <h2>Add Daily Expense</h2>
-
-         <form onSubmit={editingExpenseId ? handleUpdateExpense : handleAddExpense}>
-            <input
-              type="number"
-              placeholder="Enter Amount"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              min="0.01"
-              step="0.01"
-              required
-            />
-
-            <input
-              type="text"
-              placeholder="Enter Description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              required
-            />
-
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              <option value="Food">Food</option>
-              <option value="Petrol">Petrol</option>
-              <option value="Salary">Salary</option>
-              <option value="Shopping">Shopping</option>
-              <option value="Other">Other</option>
-            </select>
-
-            <button type="submit" disabled={expenseLoading}>
-  {expenseLoading
-    ? "Please wait..."
-    : editingExpenseId
-    ? "Update Expense"
-    : "Add Expense"}
-</button>
-
-{editingExpenseId && (
-  <button
-    type="button"
-    onClick={() => {
-      setEditingExpenseId(null);
-      setAmount("");
-      setDescription("");
-      setCategory("Food");
-    }}
-  >
-    Cancel Edit
-  </button>
-)}
-          </form>
-
-          <h2>Your Expenses</h2>
-
-          {expenses.length === 0 ? (
-            <p>No expenses added yet.</p>
-          ) : (
-            expenses.map((expense) => (
-              <div className="expense-item" key={expense.id}>
-                <p>Amount: ₹{expense.amount}</p>
-                <p>Description: {expense.description}</p>
-                <p>Category: {expense.category}</p>
-
-                <button onClick={() => handleEditExpense(expense)}>
-                  Edit
-                </button>
-
-                <button onClick={() => handleDeleteExpense(expense.id)}>
-                  Delete
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // Login and Signup Page
-  return (
-    <div className="container">
-      <div className="signup-box">
-        <h2>{page === "login" ? "Login" : "SignUp"}</h2>
-
-        <form onSubmit={page === "login" ? handleLogin : handleSignup}>
+        <form onSubmit={handleUpdateProfile}>
           <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            type="text"
+            placeholder="Full Name"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
             required
           />
 
           <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            type="url"
+            placeholder="Profile Photo URL"
+            value={photoURL}
+            onChange={(e) => setPhotoURL(e.target.value)}
             required
           />
-
-          {page === "signup" && (
-            <input
-              type="password"
-              placeholder="Confirm Password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-            />
-          )}
-
-          {error && <p className="error">{error}</p>}
 
           <button type="submit" disabled={loading}>
-            {loading
-              ? "Please wait..."
-              : page === "login"
-              ? "Login"
-              : "Sign up"}
+            {loading ? "Updating..." : "Update Profile"}
           </button>
         </form>
 
-        {page === "login" && (
-          <p
-            className="forgot-password"
-            onClick={() => {
-              setError("");
-              setResetEmail("");
-              setPage("forgot");
-            }}
-          >
-            Forgot Password?
-          </p>
-        )}
+        <button onClick={() => setPage("welcome")}>
+          Back
+        </button>
       </div>
+    );
+  }
 
-      <div className="login-box">
-        {page === "login" ? (
-          <>
-            Don't have account?{" "}
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                resetFields();
-                setPage("signup");
-              }}
+
+  // Welcome / Expense Tracker Page
+  if (page === "welcome" && isAuthenticated) {
+    return (
+      <div className="dashboard">
+        <header className="dashboard-header">
+          <div>
+            <p className="eyebrow">PERSONAL FINANCE DASHBOARD</p>
+            <h1>Welcome back{fullName ? `, ${fullName}` : ""}!</h1>
+            <p className="header-subtitle">
+              Manage your expenses and stay in control of your money.
+            </p>
+          </div>
+
+          <div className="header-actions">
+            <button className="btn-secondary" onClick={handleVerifyEmail}>
+              Verify Email
+            </button>
+            <button className="btn-logout" onClick={handleLogout}>
+              Logout
+            </button>
+          </div>
+        </header>
+
+        {error && <p className="error">{error}</p>}
+
+        {!profileComplete && (
+          <div className="profile-status">
+            <div>
+              <strong>Complete your profile</strong>
+              <p>Add your name and profile photo to complete your account.</p>
+            </div>
+            <button
+              className="btn-primary"
+              onClick={() => setPage("profile")}
             >
-              Signup
-            </a>
-          </>
-        ) : (
-          <>
-            Already have an account?{" "}
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                resetFields();
-                setPage("login");
-              }}
-            >
-              Login
-            </a>
-          </>
+              Complete Now
+            </button>
+          </div>
         )}
+
+        {profileComplete && (
+          <div className="profile-status">
+            <div className="profile-info">
+              {photoURL && (
+                <img src={photoURL} alt="Profile" />
+              )}
+              <div>
+                <strong>{fullName}</strong>
+                <p>Your profile is complete.</p>
+              </div>
+            </div>
+            <button
+              className="btn-secondary"
+              onClick={() => setPage("profile")}
+            >
+              Edit Profile
+            </button>
+          </div>
+        )}
+
+        <main className="dashboard-content">
+          <section className="summary-grid">
+            <div className="summary-card">
+              <div>
+                <p className="summary-label">TOTAL EXPENSES</p>
+                <h2>₹{totalExpenses.toLocaleString("en-IN")}</h2>
+                <p className="summary-note">Your recorded expenses</p>
+              </div>
+              <div className="summary-icon">₹</div>
+            </div>
+
+            <div className="summary-card secondary-card">
+              <div>
+                <p className="summary-label">TOTAL TRANSACTIONS</p>
+                <h2>{expenses.length}</h2>
+                <p className="summary-note">Expenses recorded so far</p>
+              </div>
+              <div className="summary-icon">↗</div>
+            </div>
+          </section>
+
+          {showPremiumButton && (
+            <div className="premium-card">
+              <div>
+                <p className="premium-label">PREMIUM UNLOCKED</p>
+                <h3>You've crossed ₹10,000 in expenses!</h3>
+                <p>Explore the premium features of Expense Tracker.</p>
+              </div>
+              <button onClick={handleActivatePremium}>
+                Activate Premium ✨
+              </button>
+            </div>
+          )}
+
+          <section className="expense-container">
+            <div className="section-heading">
+              <div>
+                <h2>Manage Expenses</h2>
+                <p>Add, update and track your expenses.</p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={
+                editingExpenseId
+                  ? handleUpdateExpense
+                  : handleAddExpense
+              }
+              className="expense-form"
+            >
+              <input
+                type="number"
+                placeholder="Amount (₹)"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                min="0"
+                required
+              />
+
+              <input
+                type="text"
+                placeholder="Expense description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                required
+              />
+
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                <option value="Food">Food</option>
+                <option value="Petrol">Petrol</option>
+                <option value="Salary">Salary</option>
+                <option value="Shopping">Shopping</option>
+                <option value="Other">Other</option>
+              </select>
+
+              <button
+                className="btn-primary"
+                type="submit"
+                disabled={expenseLoading}
+              >
+                {expenseLoading
+                  ? "Please wait..."
+                  : editingExpenseId
+                  ? "Update Expense"
+                  : "+ Add Expense"}
+              </button>
+
+              {editingExpenseId && (
+                <button
+                  className="btn-cancel"
+                  type="button"
+                  onClick={() => {
+                    setEditingExpenseId(null);
+                    setAmount("");
+                    setDescription("");
+                    setCategory("Food");
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </form>
+
+            <div className="expense-list-heading">
+              <h2>Recent Expenses</h2>
+              <span>{expenses.length} transactions</span>
+            </div>
+
+            {expenses.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon">₹</div>
+                <h3>No expenses yet</h3>
+                <p>Your expenses will appear here once you add them.</p>
+              </div>
+            ) : (
+              <div className="expense-list">
+                {expenses.map((expense) => (
+                  <div className="expense-item" key={expense.id}>
+                    <div className="expense-category-icon">
+                      {expense.category === "Food"
+                        ? "🍔"
+                        : expense.category === "Petrol"
+                        ? "⛽"
+                        : expense.category === "Shopping"
+                        ? "🛍️"
+                        : expense.category === "Salary"
+                        ? "💰"
+                        : "📁"}
+                    </div>
+
+                    <div className="expense-details">
+                      <strong>{expense.description}</strong>
+                      <span>{expense.category}</span>
+                    </div>
+
+                    <div className="expense-amount">
+                      ₹{Number(expense.amount).toLocaleString("en-IN")}
+                    </div>
+
+                    <div className="expense-actions">
+                      <button
+                        className="btn-edit"
+                        onClick={() => handleEditExpense(expense)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="btn-delete"
+                        onClick={() => handleDeleteExpense(expense.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </main>
       </div>
+    );
+  }
+
+
+  // Login / Signup Page
+  return (
+    <div className="container">
+      <h1>Expense Tracker</h1>
+
+      <h2>
+        {page === "signup" ? "Create Account" : "Login"}
+      </h2>
+
+      {error && <p className="error">{error}</p>}
+
+      <form
+        onSubmit={
+          page === "signup"
+            ? handleSignup
+            : handleLogin
+        }
+      >
+        <input
+          type="email"
+          placeholder="Email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+
+        <input
+          type="password"
+          placeholder="Password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+
+        {page === "signup" && (
+          <input
+            type="password"
+            placeholder="Confirm Password"
+            value={confirmPassword}
+            onChange={(e) =>
+              setConfirmPassword(e.target.value)
+            }
+            required
+          />
+        )}
+
+        <button type="submit" disabled={loading}>
+          {loading
+            ? "Please wait..."
+            : page === "signup"
+            ? "Sign Up"
+            : "Login"}
+        </button>
+      </form>
+
+      {page === "login" && (
+        <>
+          <p>
+            Don't have an account?{" "}
+            <button onClick={() => {
+              setError("");
+              setPage("signup");
+            }}>
+              Sign Up
+            </button>
+          </p>
+
+          <button onClick={() => {
+            setError("");
+            setPage("forgot");
+          }}>
+            Forgot Password?
+          </button>
+        </>
+      )}
+
+      {page === "signup" && (
+        <p>
+          Already have an account?{" "}
+          <button onClick={() => {
+            setError("");
+            setPage("login");
+          }}>
+            Login
+          </button>
+        </p>
+      )}
     </div>
   );
 }
