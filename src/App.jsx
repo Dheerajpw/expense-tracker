@@ -15,6 +15,8 @@ import {
   clearExpenses,
 } from "./redux/expensesSlice";
 
+import { toggleTheme } from "./redux/themeSlice";
+
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
@@ -46,6 +48,14 @@ function App() {
     (state) => state.expenses.expenses
   );
 
+  // Redux Theme State
+const isDarkMode = useSelector(
+  (state) => state.theme.isDarkMode
+);
+
+// Premium State
+const [isPremium, setIsPremium] = useState(false);
+
   // Local UI State
   const [page, setPage] = useState("login");
 
@@ -76,7 +86,7 @@ function App() {
     0
   );
 
-  const showPremiumButton = totalExpenses > 10000;
+  const showPremiumButton = totalExpenses >= 10000;
 
   // Refresh Firebase Token
   const refreshToken = async (user) => {
@@ -566,10 +576,54 @@ function App() {
     }
   };
 
-  // Premium Button
   const handleActivatePremium = () => {
-    alert("Premium feature coming soon!");
-  };
+  setIsPremium(true);
+};
+// Toggle Theme
+const handleToggleTheme = () => {
+  dispatch(toggleTheme());
+};
+
+// Download Expenses as CSV
+const handleDownloadCSV = () => {
+  const headers = ["Description", "Category", "Amount", "Date"];
+
+  const rows = expenses.map((expense) => [
+    expense.description,
+    expense.category,
+    expense.amount,
+    expense.date
+      ? new Date(expense.date).toLocaleDateString("en-IN")
+      : "",
+  ]);
+
+  const csvContent = [
+    headers,
+    ...rows,
+  ]
+    .map((row) =>
+      row
+        .map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`)
+        .join(",")
+    )
+    .join("\n");
+
+  const blob = new Blob(["\uFEFF" + csvContent], {
+    type: "text/csv;charset=utf-8;",
+  });
+
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "my-expenses.csv";
+
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+
+  URL.revokeObjectURL(url);
+};
 
   // Forgot Password Page
   if (page === "forgot") {
@@ -641,7 +695,8 @@ function App() {
   // Welcome / Expense Tracker Page
   if (page === "welcome" && isAuthenticated) {
     return (
-      <div className="dashboard">
+      <div className={`dashboard ${isDarkMode ? "dark-theme" : ""}`}>
+      
         <header className="dashboard-header">
           <div>
             <p className="eyebrow">PERSONAL FINANCE DASHBOARD</p>
@@ -726,9 +781,21 @@ function App() {
                 <h3>You've crossed ₹10,000 in expenses!</h3>
                 <p>Explore the premium features of Expense Tracker.</p>
               </div>
-              <button onClick={handleActivatePremium}>
-                Activate Premium ✨
-              </button>
+             {!isPremium ? (
+  <button onClick={handleActivatePremium}>
+    Activate Premium ✨
+  </button>
+) : (
+  <div className="premium-actions">
+    <button onClick={handleToggleTheme}>
+      {isDarkMode ? "☀️ Light Mode" : "🌙 Dark Mode"}
+    </button>
+
+    <button onClick={handleDownloadCSV}>
+      📥 Download Expenses CSV
+    </button>
+  </div>
+)}
             </div>
           )}
 
