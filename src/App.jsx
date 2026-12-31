@@ -4,6 +4,7 @@ import ShoppingPage from "./shopping/shoppingPage";
 import Notification from "./ui/Notification";
 import { showNotification } from "./redux/uiSlice";
 import { clearNotification } from "./redux/uiSlice";
+import { fetchCart } from "./shopping/cartSlice";
 
 import {
   login,
@@ -60,6 +61,19 @@ const isDarkMode = useSelector(
 const notification = useSelector(
   (state) => state.ui.notification
 );
+
+// Auto clear success and error notifications
+useEffect(() => {
+  if (!notification || notification.status === "pending") {
+    return;
+  }
+
+  const timer = setTimeout(() => {
+    dispatch(clearNotification());
+  }, 3000);
+
+  return () => clearTimeout(timer);
+}, [notification, dispatch]);
 
 // Premium State
 const [isPremium, setIsPremium] = useState(false);
@@ -154,6 +168,8 @@ const [isPremium, setIsPremium] = useState(false);
               userId: user.uid,
             })
           );
+await dispatch(fetchCart());
+
           const profileResponse = await fetch(
             `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
             {
@@ -266,6 +282,8 @@ const [isPremium, setIsPremium] = useState(false);
           userId: user.uid,
         })
       );
+      // Fetch saved cart from Firebase
+await dispatch(fetchCart());
 
       resetFields();
       setPage("welcome");

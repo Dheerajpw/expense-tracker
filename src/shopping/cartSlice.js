@@ -1,14 +1,143 @@
 
-import { createSlice } from "@reduxjs/toolkit";
+import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
+import { auth, firebaseConfig } from "../firebase";
+import { showNotification } from "../redux/uiSlice";
+
+// Fetch Cart from Firebase
+export const fetchCart = createAsyncThunk(
+  "cart/fetchCart",
+  async (_, { dispatch }) => {
+    try {
+      const user = auth.currentUser;
+
+      if (!user) {
+        throw new Error("Please login first.");
+      }
+
+      const userId = user.uid;
+      const token = await user.getIdToken();
+
+      dispatch(
+        showNotification({
+          status: "pending",
+          title: "Sending Request",
+          message: "Fetching your cart...",
+        })
+      );
+
+      const databaseURL = firebaseConfig.databaseURL.replace(/\/$/, "");
+
+      const response = await fetch(
+        `${databaseURL}/cart/${userId}.json?auth=${encodeURIComponent(token)}`
+      );
+
+      if (!response.ok) {
+        throw new Error(`Unable to fetch cart. Status: ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      const items = data
+        ? Array.isArray(data)
+          ? data.filter(Boolean)
+          : Object.values(data)
+        : [];
+
+      dispatch(
+        showNotification({
+          status: "success",
+          title: "Success",
+          message: "Cart loaded successfully!",
+        })
+      );
+
+      return items;
+    } catch (error) {
+      dispatch(
+        showNotification({
+          status: "error",
+          title: "Error",
+          message: error.message,
+        })
+      );
+
+      throw error;
+    }
+  }
+);
+
+// Save Cart to Firebase
+export const saveCart = createAsyncThunk(
+  "cart/saveCart",
+  async (items, { dispatch }) => {
+    try {
+      const user = auth.currentUser;
+
+      if (!user) {
+        throw new Error("Please login first.");
+      }
+
+      const userId = user.uid;
+      const token = await user.getIdToken();
+
+      dispatch(
+        showNotification({
+          status: "pending",
+          title: "Sending Request",
+          message: "Saving your cart...",
+        })
+      );
+
+      const databaseURL = firebaseConfig.databaseURL.replace(/\/$/, "");
+
+      const response = await fetch(
+        `${databaseURL}/cart/${userId}.json?auth=${encodeURIComponent(token)}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(items),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(`Unable to save cart. Status: ${response.status}`);
+      }
+
+      dispatch(
+        showNotification({
+          status: "success",
+          title: "Success",
+          message: "Cart saved successfully!",
+        })
+      );
+
+      return items;
+    } catch (error) {
+      dispatch(
+        showNotification({
+          status: "error",
+          title: "Error",
+          message: error.message,
+        })
+      );
+
+      throw error;
+    }
+  }
+);
 
 const initialState = {
   isCartVisible: false,
   items: [],
+  fetchStatus: "idle",
 };
 
 const cartSlice = createSlice({
   name: "cart",
   initialState,
+
   reducers: {
     toggleCart: (state) => {
       state.isCartVisible = !state.isCartVisible;
@@ -58,6 +187,20 @@ const cartSlice = createSlice({
         (item) => item.id !== action.payload
       );
     },
+  },
+
+  extraReducers: (builder) => {
+    builder
+      .addCase(fetchCart.pending, (state) => {
+        state.fetchStatus = "loading";
+      })
+      .addCase(fetchCart.fulfilled, (state, action) => {
+        state.fetchStatus = "succeeded";
+        state.items = action.payload;
+      })
+      .addCase(fetchCart.rejected, (state) => {
+        state.fetchStatus = "failed";
+      });
   },
 });
 
