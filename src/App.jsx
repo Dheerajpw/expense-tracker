@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import ShoppingPage from "./shopping/shoppingPage";
 
 import {
   login,
@@ -773,6 +774,7 @@ const handleDownloadCSV = () => {
               <div className="summary-icon">↗</div>
             </div>
           </section>
+          <ShoppingPage />
 
           {showPremiumButton && (
             <div className="premium-card">
