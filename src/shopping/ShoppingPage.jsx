@@ -1,4 +1,5 @@
 
+import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
 import {
@@ -7,6 +8,7 @@ import {
   increaseQuantity,
   decreaseQuantity,
   removeFromCart,
+  saveCart,
 } from "./cartSlice";
 
 const products = [
@@ -30,9 +32,39 @@ const products = [
 function ShoppingPage() {
   const dispatch = useDispatch();
 
-  const { isCartVisible, items } = useSelector(
-    (state) => state.cart
+  const isCartVisible = useSelector(
+    (state) => state.cart.isCartVisible
   );
+
+  const items = useSelector(
+    (state) => state.cart.items
+  );
+
+  const fetchStatus = useSelector(
+    (state) => state.cart.fetchStatus
+  );
+
+  const userId = useSelector(
+    (state) => state.auth.userId
+  );
+
+  // Debugging
+  console.log("ShoppingPage Rendered");
+  console.log("Fetch Status:", fetchStatus);
+  console.log("User ID:", userId);
+  console.log("Cart Items:", items);
+
+  // Save cart changes to Firebase
+  useEffect(() => {
+    if (fetchStatus !== "succeeded" || !userId) {
+      console.log("Save Cart skipped");
+      return;
+    }
+
+    console.log("Saving cart to Firebase:", items);
+
+    dispatch(saveCart(items));
+  }, [items, fetchStatus, userId, dispatch]);
 
   // Total Cart Quantity
   const cartCount = items.reduce(
@@ -55,7 +87,9 @@ function ShoppingPage() {
           <div className="product-card" key={product.id}>
             <h3>{product.name}</h3>
 
-            <p>₹{product.price.toLocaleString("en-IN")}</p>
+            <p>
+              ₹{product.price.toLocaleString("en-IN")}
+            </p>
 
             <button
               onClick={() => dispatch(addToCart(product))}
@@ -77,7 +111,11 @@ function ShoppingPage() {
               <div className="cart-item" key={item.id}>
                 <div>
                   <strong>{item.name}</strong>
-                  <p>₹{item.price.toLocaleString("en-IN")}</p>
+
+                  <p>
+                    ₹{item.price.toLocaleString("en-IN")}
+                  </p>
+
                   <p>Quantity: {item.quantity}</p>
                 </div>
 
