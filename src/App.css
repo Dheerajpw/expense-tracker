@@ -808,3 +808,40 @@ button {
     flex-direction: column;
   }
 }
+/* NOTIFICATION */
+
+.notification {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  width: 320px;
+  padding: 18px;
+  border-radius: 10px;
+  z-index: 9999;
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.15);
+  background: white;
+  border-left: 5px solid #6941c6;
+}
+
+.notification strong {
+  display: block;
+  margin-bottom: 6px;
+  color: #20243a;
+}
+
+.notification p {
+  margin: 0;
+  color: #6b6375;
+}
+
+.notification.pending {
+  border-left-color: #2563eb;
+}
+
+.notification.error {
+  border-left-color: #dc2626;
+}
+
+.notification.success {
+  border-left-color: #16a34a;
+}

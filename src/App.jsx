@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import ShoppingPage from "./shopping/shoppingPage";
+import Notification from "./ui/Notification";
+import { showNotification } from "./redux/uiSlice";
+import { clearNotification } from "./redux/uiSlice";
 
 import {
   login,
@@ -53,6 +56,10 @@ function App() {
 const isDarkMode = useSelector(
   (state) => state.theme.isDarkMode
 );
+// Redux Notification State
+const notification = useSelector(
+  (state) => state.ui.notification
+);
 
 // Premium State
 const [isPremium, setIsPremium] = useState(false);
@@ -88,6 +95,17 @@ const [isPremium, setIsPremium] = useState(false);
   );
 
   const showPremiumButton = totalExpenses >= 10000;
+  const handleActivatePremium = () => {
+  setIsPremium(true);
+
+  dispatch(
+    showNotification({
+      status: "success",
+      title: "Premium Activated",
+      message: "You can now use Dark Mode and CSV Export!",
+    })
+  );
+};
 
   // Refresh Firebase Token
   const refreshToken = async (user) => {
@@ -136,8 +154,6 @@ const [isPremium, setIsPremium] = useState(false);
               userId: user.uid,
             })
           );
-
-          // Fetch User Profile
           const profileResponse = await fetch(
             `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseConfig.apiKey}`,
             {
@@ -416,100 +432,148 @@ const [isPremium, setIsPremium] = useState(false);
       setError(err.message);
     }
   };
+// Add Expense
+const handleAddExpense = async (e) => {
+  e.preventDefault();
 
-  // Add Expense
-  const handleAddExpense = async (e) => {
-    e.preventDefault();
+  setError("");
 
-    setError("");
+  if (!amount || !description) {
+    setError("Please enter amount and description.");
+    return;
+  }
 
-    if (!amount || !description) {
-      setError("Please enter amount and description.");
-      return;
+  try {
+    setExpenseLoading(true);
+
+    dispatch(
+      showNotification({
+        status: "pending",
+        title: "Sending Request",
+        message: "Adding your expense...",
+      })
+    );
+
+    const user = auth.currentUser;
+
+    if (!user) {
+      throw new Error("Please login first.");
     }
 
-    try {
-      setExpenseLoading(true);
+    const token = await refreshToken(user);
 
-      const user = auth.currentUser;
+    const newExpense = {
+      amount: Number(amount),
+      description,
+      category,
+      date: new Date().toISOString(),
+    };
 
-      if (!user) {
-        throw new Error("Please login first.");
+    const response = await fetch(
+      `${databaseURL}/expenses/${user.uid}.json?auth=${encodeURIComponent(token)}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(newExpense),
       }
+    );
 
-      const token = await refreshToken(user);
-
-      const newExpense = {
-        amount: Number(amount),
-        description,
-        category,
-        date: new Date().toISOString(),
-      };
-
-      const response = await fetch(
-        `${databaseURL}/expenses/${user.uid}.json?auth=${encodeURIComponent(token)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(newExpense),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error("Unable to add expense.");
-      }
-
-      const savedExpense = {
-        id: data.name,
-        ...newExpense,
-      };
-
-      dispatch(addExpense(savedExpense));
-
-      setAmount("");
-      setDescription("");
-      setCategory("Food");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setExpenseLoading(false);
+    if (!response.ok) {
+      throw new Error("Unable to add expense.");
     }
-  };
 
+    const data = await response.json();
+
+    const savedExpense = {
+      id: data.name,
+      ...newExpense,
+    };
+
+    dispatch(addExpense(savedExpense));
+
+    dispatch(
+      showNotification({
+        status: "success",
+        title: "Success",
+        message: "Expense added successfully!",
+      })
+    );
+
+    setAmount("");
+    setDescription("");
+    setCategory("Food");
+
+  } catch (err) {
+    setError(err.message);
+
+    dispatch(
+      showNotification({
+        status: "error",
+        title: "Error",
+        message: err.message,
+      })
+    );
+
+  } finally {
+    setExpenseLoading(false);
+  }
+};
   // Delete Expense
-  const handleDeleteExpense = async (expenseId) => {
-    setError("");
+const handleDeleteExpense = async (expenseId) => {
+  setError("");
 
-    try {
-      const user = auth.currentUser;
+  try {
+    dispatch(
+      showNotification({
+        status: "pending",
+        title: "Sending Request",
+        message: "Deleting your expense...",
+      })
+    );
 
-      if (!user) {
-        throw new Error("Please login first.");
-      }
+    const user = auth.currentUser;
 
-      const token = await refreshToken(user);
-
-      const response = await fetch(
-        `${databaseURL}/expenses/${user.uid}/${expenseId}.json?auth=${encodeURIComponent(token)}`,
-        {
-          method: "DELETE",
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Unable to delete expense.");
-      }
-
-      dispatch(deleteExpense(expenseId));
-    } catch (err) {
-      setError(err.message);
+    if (!user) {
+      throw new Error("Please login first.");
     }
-  };
 
+    const token = await refreshToken(user);
+
+    const response = await fetch(
+      `${databaseURL}/expenses/${user.uid}/${expenseId}.json?auth=${encodeURIComponent(token)}`,
+      {
+        method: "DELETE",
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error("Unable to delete expense.");
+    }
+
+    dispatch(deleteExpense(expenseId));
+
+    dispatch(
+      showNotification({
+        status: "success",
+        title: "Success",
+        message: "Expense deleted successfully!",
+      })
+    );
+
+  } catch (err) {
+    setError(err.message);
+
+    dispatch(
+      showNotification({
+        status: "error",
+        title: "Error",
+        message: err.message,
+      })
+    );
+  }
+};
   // Select Expense for Editing
   const handleEditExpense = (expense) => {
     setEditingExpenseId(expense.id);
@@ -518,67 +582,88 @@ const [isPremium, setIsPremium] = useState(false);
     setDescription(expense.description);
     setCategory(expense.category);
   };
+// Update Expense
+const handleUpdateExpense = async (e) => {
+  e.preventDefault();
 
-  // Update Expense
-  const handleUpdateExpense = async (e) => {
-    e.preventDefault();
+  setError("");
 
-    setError("");
+  try {
+    setExpenseLoading(true);
 
-    try {
-      setExpenseLoading(true);
+    dispatch(
+      showNotification({
+        status: "pending",
+        title: "Sending Request",
+        message: "Updating your expense...",
+      })
+    );
 
-      const user = auth.currentUser;
+    const user = auth.currentUser;
 
-      if (!user) {
-        throw new Error("Please login first.");
-      }
-
-      const token = await refreshToken(user);
-
-      const updatedExpense = {
-        id: editingExpenseId,
-        amount: Number(amount),
-        description,
-        category,
-        date: new Date().toISOString(),
-      };
-
-      const response = await fetch(
-        `${databaseURL}/expenses/${user.uid}/${editingExpenseId}.json?auth=${encodeURIComponent(token)}`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            amount: updatedExpense.amount,
-            description: updatedExpense.description,
-            category: updatedExpense.category,
-            date: updatedExpense.date,
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Unable to update expense.");
-      }
-
-      dispatch(updateExpense(updatedExpense));
-
-      setEditingExpenseId(null);
-      setAmount("");
-      setDescription("");
-      setCategory("Food");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setExpenseLoading(false);
+    if (!user) {
+      throw new Error("Please login first.");
     }
-  };
 
-  const handleActivatePremium = () => {
-  setIsPremium(true);
+    const token = await refreshToken(user);
+
+    const updatedExpense = {
+      id: editingExpenseId,
+      amount: Number(amount),
+      description,
+      category,
+      date: new Date().toISOString(),
+    };
+
+    const response = await fetch(
+      `${databaseURL}/expenses/${user.uid}/${editingExpenseId}.json?auth=${encodeURIComponent(token)}`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          amount: updatedExpense.amount,
+          description: updatedExpense.description,
+          category: updatedExpense.category,
+          date: updatedExpense.date,
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error("Unable to update expense.");
+    }
+
+    dispatch(updateExpense(updatedExpense));
+
+    dispatch(
+      showNotification({
+        status: "success",
+        title: "Success",
+        message: "Expense updated successfully!",
+      })
+    );
+
+    setEditingExpenseId(null);
+    setAmount("");
+    setDescription("");
+    setCategory("Food");
+
+  } catch (err) {
+    setError(err.message);
+
+    dispatch(
+      showNotification({
+        status: "error",
+        title: "Error",
+        message: err.message,
+      })
+    );
+
+  } finally {
+    setExpenseLoading(false);
+  }
 };
 // Toggle Theme
 const handleToggleTheme = () => {
@@ -697,7 +782,7 @@ const handleDownloadCSV = () => {
   if (page === "welcome" && isAuthenticated) {
     return (
       <div className={`dashboard ${isDarkMode ? "dark-theme" : ""}`}>
-      
+      <Notification notification={notification} />
         <header className="dashboard-header">
           <div>
             <p className="eyebrow">PERSONAL FINANCE DASHBOARD</p>
