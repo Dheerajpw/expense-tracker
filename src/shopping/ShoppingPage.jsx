@@ -8,7 +8,7 @@ import {
   increaseQuantity,
   decreaseQuantity,
   removeFromCart,
-  saveCart,
+  sendCartData,
 } from "./cartSlice";
 
 const products = [
@@ -48,22 +48,13 @@ function ShoppingPage() {
     (state) => state.auth.userId
   );
 
-  // Debugging
-  console.log("ShoppingPage Rendered");
-  console.log("Fetch Status:", fetchStatus);
-  console.log("User ID:", userId);
-  console.log("Cart Items:", items);
-
   // Save cart changes to Firebase
   useEffect(() => {
     if (fetchStatus !== "succeeded" || !userId) {
-      console.log("Save Cart skipped");
       return;
     }
 
-    console.log("Saving cart to Firebase:", items);
-
-    dispatch(saveCart(items));
+    dispatch(sendCartData(items));
   }, [items, fetchStatus, userId, dispatch]);
 
   // Total Cart Quantity

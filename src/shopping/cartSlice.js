@@ -66,9 +66,9 @@ export const fetchCart = createAsyncThunk(
   }
 );
 
-// Save Cart to Firebase
-export const saveCart = createAsyncThunk(
-  "cart/saveCart",
+// Send Cart Data to Firebase using createAsyncThunk
+export const sendCartData = createAsyncThunk(
+  "cart/sendCartData",
   async (items, { dispatch }) => {
     try {
       const user = auth.currentUser;
@@ -132,6 +132,7 @@ const initialState = {
   isCartVisible: false,
   items: [],
   fetchStatus: "idle",
+  sendStatus: "idle",
 };
 
 const cartSlice = createSlice({
@@ -191,6 +192,7 @@ const cartSlice = createSlice({
 
   extraReducers: (builder) => {
     builder
+      // Fetch Cart
       .addCase(fetchCart.pending, (state) => {
         state.fetchStatus = "loading";
       })
@@ -200,6 +202,17 @@ const cartSlice = createSlice({
       })
       .addCase(fetchCart.rejected, (state) => {
         state.fetchStatus = "failed";
+      })
+
+      // Send Cart Data
+      .addCase(sendCartData.pending, (state) => {
+        state.sendStatus = "loading";
+      })
+      .addCase(sendCartData.fulfilled, (state) => {
+        state.sendStatus = "succeeded";
+      })
+      .addCase(sendCartData.rejected, (state) => {
+        state.sendStatus = "failed";
       });
   },
 });
